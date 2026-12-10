@@ -5,8 +5,8 @@ package it.pagopa.ecommerce.payment.methods.utils
  *
  * [PAYMENT_TYPE_CODE_TO_NAME] is a local copy of the `NpgClient.PaymentMethod` enum of
  * pagopa-ecommerce-commons: it maps every payment type code (`methodTypeCode`) to the name of the
- * corresponding enum constant (`PaymentMethod.name()`), NOT to its `serviceName` (e.g. SATISPAY
- * has `serviceName` SATISPAY_DIRECT but name SATISPAY).
+ * corresponding enum constant (`PaymentMethod.name()`), NOT to its `serviceName` (e.g. SATISPAY has
+ * `serviceName` SATISPAY_DIRECT but name SATISPAY).
  *
  * Commons is deliberately not a runtime dependency of this service: it is only a test dependency
  * and `PaymentMethodNamesTest` fails whenever this map diverges from the one in commons, so a
@@ -26,9 +26,9 @@ object PaymentMethodNames {
         )
 
     /**
-     * Returns the payment method name for the given AFM payment type code. When the code is null
-     * or unknown it falls back to [localizedName] (the name localized from the AFM response).
-     * The match is exact (case sensitive), as in commons `fromMethodTypeCode`.
+     * Returns the payment method name for the given AFM payment type code. When the code is null or
+     * unknown it falls back to [localizedName] (the name localized from the AFM response). The
+     * match is exact (case sensitive), as in commons `fromMethodTypeCode`.
      */
     fun resolve(paymentTypeCode: String?, localizedName: String?): String? =
         paymentTypeCode?.let { PAYMENT_TYPE_CODE_TO_NAME[it] } ?: localizedName
