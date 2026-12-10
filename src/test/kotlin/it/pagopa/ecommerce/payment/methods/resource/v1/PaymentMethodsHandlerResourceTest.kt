@@ -438,21 +438,6 @@ class PaymentMethodsHandlerResourceTest {
     fun `should return 400 when x-client-id header is missing for calculate fees`() {
         RestAssured.given()
             .header("x-api-key", "test-primary")
-            .header("x-language", "IT")
-            .queryParam("maxOccurrences", 10)
-            .contentType(ContentType.JSON)
-            .body(TestUtils.buildCalculateFeeRequest())
-            .`when`()
-            .post("/payment-methods/test-id/fees")
-            .then()
-            .statusCode(400)
-    }
-
-    @Test
-    fun `should return 400 when x-language header is missing for calculate fees`() {
-        RestAssured.given()
-            .header("x-api-key", "test-primary")
-            .header("x-client-id", "CHECKOUT")
             .queryParam("maxOccurrences", 10)
             .contentType(ContentType.JSON)
             .body(TestUtils.buildCalculateFeeRequest())
@@ -886,17 +871,59 @@ class PaymentMethodsHandlerResourceTest {
     }
 
     @Test
-    fun `should return 200 and base64 encoded transactionId on successful getTransactionIdForSession`() {
+    fun `should return 200 and transactionId on successful getTransactionIdForSession`() {
         val rawTransactionId = "550e8400-e29b-41d4-a716-446655440000"
-        val expectedBase64Url = "VQ6EAOKbQdSnFkRmVUQAAA"
 
         val expectedBody =
             it.pagopa.ecommerce.payment.methods.v1.server.model
                 .SessionGetTransactionIdResponse()
-                .apply {
-                    this.transactionId = rawTransactionId
-                    this.base64TransactionId = expectedBase64Url
-                }
+                .apply { this.transactionId = rawTransactionId }
+
+        setupCreateSessionMocks()
+        whenever(mockNpgSessionsRedis.findById(anyOrNull()))
+            .thenReturn(
+                Uni.createFrom()
+                    .item(
+                        NpgSessionDocument(
+                            testOrderId,
+                            "550e8400-e29b-41d4-a716-446655440000",
+                            "npg-session-123",
+                            "valid-token",
+                            null,
+                            rawTransactionId,
+                        )
+                    )
+            )
+
+        val result =
+            RestAssured.given()
+                .header("x-api-key", "test-primary")
+                .header("x-client-id", "CHECKOUT")
+                .header("Authorization", "Bearer valid-token")
+                .contentType(ContentType.JSON)
+                .`when`()
+                .get("/payment-methods/pm-123/sessions/$testOrderId/transactionId")
+                .then()
+                .statusCode(200)
+                .extract()
+                .`as`(
+                    it.pagopa.ecommerce.payment.methods.v1.server.model
+                            .SessionGetTransactionIdResponse::class
+                        .java
+                )
+
+        assertEquals(expectedBody, result)
+    }
+
+    @Test
+    fun `should return transactionId as stored when getTransactionIdForSession id has no dashes`() {
+        // format saved by the transactions-service (32 chars, no dashes): returned untouched
+        val rawTransactionId = "550e8400e29b41d4a716446655440000"
+
+        val expectedBody =
+            it.pagopa.ecommerce.payment.methods.v1.server.model
+                .SessionGetTransactionIdResponse()
+                .apply { this.transactionId = rawTransactionId }
 
         setupCreateSessionMocks()
         whenever(mockNpgSessionsRedis.findById(anyOrNull()))
@@ -1056,5 +1083,39 @@ class PaymentMethodsHandlerResourceTest {
                 .`as`(ProblemJson::class.java)
 
         assertEquals(expectedProblem, result)
+    }
+
+    @Test
+    fun `should return 200 and pass default IT language when x-language header is missing for calculate fees`() {
+        val paymentMethodId = "test-id"
+        val mockResponse = TestUtils.buildCalculateFeeResponse()
+
+        whenever(
+                mockClient.calculateFees(
+                    eq(paymentMethodId),
+                    anyOrNull(),
+                    anyOrNull(),
+                    anyOrNull(),
+                    anyOrNull(),
+                    eq("IT"),
+                )
+            )
+            .thenReturn(Uni.createFrom().item { mockResponse })
+
+        val result =
+            RestAssured.given()
+                .header("x-api-key", "test-primary")
+                .header("x-client-id", "CHECKOUT")
+                .queryParam("maxOccurrences", 10)
+                .contentType(ContentType.JSON)
+                .body(TestUtils.buildCalculateFeeRequest())
+                .`when`()
+                .post("/payment-methods/$paymentMethodId/fees")
+                .then()
+                .statusCode(200)
+                .extract()
+                .`as`(CalculateFeeResponse::class.java)
+
+        assertEquals(mockResponse, result)
     }
 }

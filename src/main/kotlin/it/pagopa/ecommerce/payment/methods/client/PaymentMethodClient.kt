@@ -5,6 +5,7 @@ import it.pagopa.ecommerce.payment.methods.exception.NoBundleFoundException
 import it.pagopa.ecommerce.payment.methods.exception.PaymentMethodNotFoundException
 import it.pagopa.ecommerce.payment.methods.exception.PaymentMethodsClientException
 import it.pagopa.ecommerce.payment.methods.utils.BundleOptions
+import it.pagopa.ecommerce.payment.methods.utils.LogTracingUtils
 import it.pagopa.ecommerce.payment.methods.v1.server.model.Bundle
 import it.pagopa.ecommerce.payment.methods.v1.server.model.CalculateFeeRequest
 import it.pagopa.ecommerce.payment.methods.v1.server.model.CalculateFeeResponse
@@ -32,6 +33,10 @@ class PaymentMethodsClient(
 
     private val log = LoggerFactory.getLogger(PaymentMethodsClient::class.java)
 
+    private companion object {
+        const val DEFAULT_LOCALIZED_KEY = "IT"
+    }
+
     fun searchPaymentMethods(
         requestDto: PaymentMethodRequestDto,
         xRequestId: String,
@@ -40,11 +45,39 @@ class PaymentMethodsClient(
         return paymentMethodsApi
             .searchPaymentMethods(requestDto, xRequestId)
             .onFailure()
+            .invoke { error ->
+                LogTracingUtils.loggerTracingUtils()
+                    .failure()
+                    .details(
+                        mapOf(
+                            "user_touchpoint" to (requestDto.userTouchpoint.toString()),
+                            "user_device" to (requestDto.userDevice?.toString() ?: "null"),
+                            "payment_notices_count" to requestDto.paymentNotice.size.toString(),
+                        )
+                    )
+                    .dependency(LogTracingUtils.AFM_DEPENDENCY)
+                    .logWithStackTrace(log, error, "Error calling searchPaymentMethods")
+            }
+            .onFailure()
             .transform { error ->
                 PaymentMethodsClientException(
                     "Error during the call to PaymentMethodsApi.searchPaymentMethods",
                     error,
                 )
+            }
+            .onItem()
+            .invoke { _ ->
+                LogTracingUtils.loggerTracingUtils()
+                    .success()
+                    .details(
+                        mapOf(
+                            "user_touchpoint" to requestDto.userTouchpoint.toString(),
+                            "user_device" to (requestDto.userDevice?.toString() ?: "null"),
+                            "payment_notices_count" to requestDto.paymentNotice.size.toString(),
+                        )
+                    )
+                    .dependency(LogTracingUtils.AFM_DEPENDENCY)
+                    .logInfo(log, "Payment methods retrieved successfully!")
             }
     }
 
@@ -86,6 +119,16 @@ class PaymentMethodsClient(
         return BundleOptions.removeDuplicatePsp(bundle)
     }
 
+    /**
+     * Resolves a localized value from an AFM localized map (keys are upper case language codes).
+     * Falls back to the IT value and then to the first available one, or null if the map is empty.
+     */
+    private fun resolveLocalizedValue(
+        localizedMap: Map<String, String>?,
+        language: String,
+    ): String? =
+        localizedMap?.let { it[language] ?: it[DEFAULT_LOCALIZED_KEY] ?: it.values.firstOrNull() }
+
     private fun bundleOptionToResponse(
         paymentMethodResponse: PaymentMethodResponseDto,
         bundle: BundleOptionDto,
@@ -112,8 +155,9 @@ class PaymentMethodsClient(
 
         return CalculateFeeResponse().apply {
             belowThreshold = bundle.belowThreshold
-            paymentMethodName = paymentMethodResponse.name[language]
-            paymentMethodDescription = paymentMethodResponse.description[language]
+            paymentMethodName = resolveLocalizedValue(paymentMethodResponse.name, language)
+            paymentMethodDescription =
+                resolveLocalizedValue(paymentMethodResponse.description, language)
             paymentMethodStatus =
                 CalculateFeeResponse.PaymentMethodStatusEnum.valueOf(
                     paymentMethodResponse.status.name
@@ -121,6 +165,7 @@ class PaymentMethodsClient(
             this.bundles = bundles
             asset = paymentMethodResponse.paymentMethodAsset
             brandAssets = paymentMethodResponse.paymentMethodsBrandAssets
+            paymentTypeCode = paymentMethodResponse.group
         }
     }
 
@@ -145,6 +190,12 @@ class PaymentMethodsClient(
                         exception,
                     )
                 } else {
+                    LogTracingUtils.loggerTracingUtils()
+                        .failure()
+                        .details(mapOf("payment_method_id" to paymentMethodsId))
+                        .dependency(LogTracingUtils.AFM_DEPENDENCY)
+                        .logWithStackTrace(log, exception, "Error calling getPaymentMethod")
+
                     PaymentMethodsClientException(
                         "Error during the call to PaymentMethodsApi.getPaymentMethod",
                         exception,
@@ -153,6 +204,11 @@ class PaymentMethodsClient(
             }
             .onItem()
             .invoke { res ->
+                LogTracingUtils.loggerTracingUtils()
+                    .success()
+                    .details(mapOf("payment_method_id" to paymentMethodsId))
+                    .dependency(LogTracingUtils.AFM_DEPENDENCY)
+                    .logInfo(log, "getPaymentMethod completed successfully!")
                 if (
                     !res.userTouchpoint.contains(
                         PaymentMethodResponseDto.UserTouchpointEnum.valueOf(xClientId)
@@ -174,6 +230,34 @@ class PaymentMethodsClient(
                         "feerandom",
                     )
                     .map { bundle -> it to bundle }
+                    .onItem()
+                    .invoke { _ ->
+                        LogTracingUtils.loggerTracingUtils()
+                            .success()
+                            .details(
+                                mapOf(
+                                    "payment_method_id" to paymentMethodsId,
+                                    "max_occurrences" to maxOccurrences.toString(),
+                                    "is_all_ccp" to requestDto.isAllCCP.toString(),
+                                )
+                            )
+                            .dependency(LogTracingUtils.AFM_DEPENDENCY)
+                            .logInfo(log, "CalculatorApi.getFeesMulti completed successfully!")
+                    }
+                    .onFailure()
+                    .invoke { error ->
+                        LogTracingUtils.loggerTracingUtils()
+                            .failure()
+                            .details(
+                                mapOf(
+                                    "payment_method_id" to paymentMethodsId,
+                                    "max_occurrences" to maxOccurrences.toString(),
+                                    "is_all_ccp" to requestDto.isAllCCP.toString(),
+                                )
+                            )
+                            .dependency(LogTracingUtils.AFM_DEPENDENCY)
+                            .logWithStackTrace(log, error, "Error calling getFeesMulti")
+                    }
             }
             .map { (p, b) ->
                 val bundles = removeDuplicatePspV2(b)
@@ -186,8 +270,12 @@ class PaymentMethodsClient(
                 }
             }
             .onFailure(NoBundleFoundException::class.java)
-            .invoke { error ->
-                log.error("No bundle found for payment method [$paymentMethodsId]", error)
+            .invoke { _ ->
+                LogTracingUtils.loggerTracingUtils()
+                    .failure()
+                    .details(mapOf("payment_method_id" to paymentMethodsId))
+                    .dependency(LogTracingUtils.AFM_DEPENDENCY)
+                    .logWarn(log, "No bundle found for this payment method")
             }
     }
 
@@ -209,11 +297,24 @@ class PaymentMethodsClient(
                         exception,
                     )
                 } else {
+                    LogTracingUtils.loggerTracingUtils()
+                        .failure()
+                        .details(mapOf("payment_method_id" to paymentMethodsId))
+                        .dependency(LogTracingUtils.AFM_DEPENDENCY)
+                        .logWithStackTrace(log, exception, "Error calling getPaymentMethod")
                     PaymentMethodsClientException(
                         "Error during the call to PaymentMethodsApi.getPaymentMethod",
                         exception,
                     )
                 }
+            }
+            .onItem()
+            .invoke { _ ->
+                LogTracingUtils.loggerTracingUtils()
+                    .success()
+                    .details(mapOf("payment_method_id" to paymentMethodsId))
+                    .dependency(LogTracingUtils.AFM_DEPENDENCY)
+                    .logInfo(log, "getPaymentMethod completed successfully!")
             }
             .onItem()
             .invoke { res ->

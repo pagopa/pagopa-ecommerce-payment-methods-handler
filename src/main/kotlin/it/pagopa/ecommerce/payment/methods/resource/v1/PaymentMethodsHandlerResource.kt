@@ -10,10 +10,10 @@ import it.pagopa.ecommerce.payment.methods.exception.PaymentMethodsClientExcepti
 import it.pagopa.ecommerce.payment.methods.exception.SessionAlreadyAssociatedToTransactionException
 import it.pagopa.ecommerce.payment.methods.exception.UniqueIdGenerationException
 import it.pagopa.ecommerce.payment.methods.services.PaymentMethodService
+import it.pagopa.ecommerce.payment.methods.utils.LogTracingUtils
 import it.pagopa.ecommerce.payment.methods.v1.server.api.PaymentMethodsApi
 import it.pagopa.ecommerce.payment.methods.v1.server.model.CalculateFeeRequest
 import it.pagopa.ecommerce.payment.methods.v1.server.model.CalculateFeeResponse
-import it.pagopa.ecommerce.payment.methods.v1.server.model.ClientId
 import it.pagopa.ecommerce.payment.methods.v1.server.model.CreateSessionResponse
 import it.pagopa.ecommerce.payment.methods.v1.server.model.PatchSessionRequest
 import it.pagopa.ecommerce.payment.methods.v1.server.model.PaymentMethodResponse
@@ -45,28 +45,27 @@ constructor(private val paymentMethodService: PaymentMethodService) : PaymentMet
     override fun calculateFees(
         paymentMethodId: String,
         xClientId: @NotNull String,
-        xLanguage: @NotNull String,
         calculateFeeRequest: @Valid @NotNull CalculateFeeRequest,
         maxOccurrences: Int?,
+        xLanguage: String?,
     ): CompletionStage<CalculateFeeResponse> {
-        log.info(
-            "[Payment Method] Retrieve bundles for client [{}] list for payment method: [{}], allCcp: [{}], isMulti: [{}] and payment notice amounts: {}",
-            xClientId,
-            paymentMethodId,
-            calculateFeeRequest.isAllCCP,
-            calculateFeeRequest.paymentNotices.size > 1,
-            calculateFeeRequest.paymentNotices
-                .stream()
-                .map { paymentNotice -> paymentNotice.paymentAmount }
-                .toList(),
-        )
+        val language = xLanguage ?: "IT"
         val xRequestId = UUID.randomUUID().toString()
+        // Add the details to the context for logging purposes, so that it can be propagated to
+        // downstream services and included in log messages.
+        LogTracingUtils.enrichContext(
+            mapOf(
+                LogTracingUtils.Companion.AttributeKeys.CTX_CLIENT_ID to xClientId,
+                LogTracingUtils.Companion.AttributeKeys.CTX_REQUEST_ID to xRequestId,
+            )
+        )
+
         return paymentMethodService.calculateFees(
             paymentMethodId,
             calculateFeeRequest,
             xRequestId,
             xClientId,
-            xLanguage,
+            language,
             maxOccurrences ?: Int.MAX_VALUE,
         )
     }
@@ -75,6 +74,11 @@ constructor(private val paymentMethodService: PaymentMethodService) : PaymentMet
         @Valid @NotNull paymentMethodsRequest: PaymentMethodsRequest
     ): CompletionStage<PaymentMethodsResponse> {
         val xRequestId = UUID.randomUUID().toString()
+        // Add the details to the context for logging purposes, so that it can be propagated to
+        // downstream services and included in log messages.
+        LogTracingUtils.enrichContext(
+            mapOf(LogTracingUtils.Companion.AttributeKeys.CTX_REQUEST_ID to xRequestId)
+        )
         return paymentMethodService.searchPaymentMethods(paymentMethodsRequest, xRequestId)
     }
 
@@ -83,6 +87,14 @@ constructor(private val paymentMethodService: PaymentMethodService) : PaymentMet
         xClientId: it.pagopa.ecommerce.payment.methods.v1.server.model.ClientId?,
     ): CompletionStage<PaymentMethodResponse> {
         val xRequestId = UUID.randomUUID().toString()
+        // Add the details to the context for logging purposes, so that it can be propagated to
+        // downstream services and included in log messages.
+        LogTracingUtils.enrichContext(
+            mapOf(
+                LogTracingUtils.Companion.AttributeKeys.CTX_REQUEST_ID to xRequestId,
+                LogTracingUtils.Companion.AttributeKeys.CTX_CLIENT_ID to xClientId?.toString(),
+            )
+        )
         return paymentMethodService.getPaymentMethod(id, xRequestId, xClientId?.toString())
     }
 
@@ -91,6 +103,11 @@ constructor(private val paymentMethodService: PaymentMethodService) : PaymentMet
         lang: String?,
         xClientId: it.pagopa.ecommerce.payment.methods.v1.server.model.ClientId?,
     ): CompletionStage<CreateSessionResponse> {
+        // Add the details to the context for logging purposes, so that it can be propagated to
+        // downstream services and included in log messages.
+        LogTracingUtils.enrichContext(
+            mapOf(LogTracingUtils.Companion.AttributeKeys.CTX_CLIENT_ID to xClientId?.toString())
+        )
         return paymentMethodService
             .createSessionForPaymentMethod(id, lang, xClientId?.toString())
             .subscribeAsCompletionStage()
@@ -101,6 +118,14 @@ constructor(private val paymentMethodService: PaymentMethodService) : PaymentMet
         orderId: String,
         xClientId: it.pagopa.ecommerce.payment.methods.v1.server.model.ClientId?,
     ): CompletionStage<SessionPaymentMethodResponse> {
+        // Add the details to the context for logging purposes, so that it can be propagated to
+        // downstream services and included in log messages
+        LogTracingUtils.enrichContext(
+            mapOf(
+                LogTracingUtils.Companion.AttributeKeys.CTX_CLIENT_ID to xClientId?.toString(),
+                LogTracingUtils.Companion.AttributeKeys.CTX_ORDER_ID to orderId,
+            )
+        )
         return paymentMethodService
             .getCardDataInformation(id, orderId, xClientId?.toString())
             .subscribeAsCompletionStage()
@@ -112,6 +137,16 @@ constructor(private val paymentMethodService: PaymentMethodService) : PaymentMet
         patchSessionRequest: @Valid @NotNull PatchSessionRequest,
         xClientId: it.pagopa.ecommerce.payment.methods.v1.server.model.ClientId?,
     ): CompletionStage<Void> {
+        // Add the details to the context for logging purposes, so that it can be propagated to
+        // downstream services and included in log messages
+        LogTracingUtils.enrichContext(
+            mapOf(
+                LogTracingUtils.Companion.AttributeKeys.CTX_CLIENT_ID to xClientId?.toString(),
+                LogTracingUtils.Companion.AttributeKeys.CTX_TRANSACTION_ID to
+                    patchSessionRequest.transactionId,
+                LogTracingUtils.Companion.AttributeKeys.CTX_ORDER_ID to orderId,
+            )
+        )
         return paymentMethodService
             .updateSession(id, orderId, patchSessionRequest, xClientId?.toString())
             .subscribeAsCompletionStage()
@@ -125,6 +160,15 @@ constructor(private val paymentMethodService: PaymentMethodService) : PaymentMet
     ): CompletionStage<
         it.pagopa.ecommerce.payment.methods.v1.server.model.SessionGetTransactionIdResponse
     > {
+        // Add the details to the context for logging purposes, so that it can be propagated to
+        // downstream services and included in log messages
+        LogTracingUtils.enrichContext(
+            mapOf(
+                LogTracingUtils.Companion.AttributeKeys.CTX_CLIENT_ID to xClientId?.toString(),
+                LogTracingUtils.Companion.AttributeKeys.CTX_ORDER_ID to orderId,
+            )
+        )
+
         val securityToken =
             authorization
                 .takeIf { it.startsWith("Bearer ") }
@@ -137,29 +181,18 @@ constructor(private val paymentMethodService: PaymentMethodService) : PaymentMet
             .map { transactionId ->
                 it.pagopa.ecommerce.payment.methods.v1.server.model
                     .SessionGetTransactionIdResponse()
-                    .apply {
-                        this.transactionId = transactionId
-                        this.base64TransactionId = uuidToBase64(UUID.fromString(transactionId))
-                    }
+                    .apply { this.transactionId = transactionId }
             }
             .subscribeAsCompletionStage()
     }
 
-    /**
-     * Encodes a UUID into a shorter, reversible Base64 URL-safe string, encoding the 16 raw bytes
-     * of the UUID. This mirrors the conversion performed by the ecommerce-commons library so that
-     * the value stays consistent across services.
-     */
-    private fun uuidToBase64(uuid: UUID): String {
-        val buffer = java.nio.ByteBuffer.wrap(ByteArray(16))
-        buffer.putLong(uuid.mostSignificantBits)
-        buffer.putLong(uuid.leastSignificantBits)
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(buffer.array())
-    }
-
     @ServerExceptionMapper
     fun mapNotAuthorizedException(exception: NotAuthorizedException): RestResponse<ProblemJson> {
-        log.warn("Unauthorized Request: Missing or malformed Bearer token")
+
+        LogTracingUtils.loggerTracingUtils()
+            .failure()
+            .logWarn(log, "Unauthorized Request: Missing or malformed Bearer token")
+
         return problemResponse(
             Response.Status.UNAUTHORIZED,
             "Unauthorized",
@@ -169,7 +202,11 @@ constructor(private val paymentMethodService: PaymentMethodService) : PaymentMet
 
     @ServerExceptionMapper
     fun mapNpgResponseException(exception: NpgResponseException): RestResponse<ProblemJson> {
-        log.error("NPG Response Exception", exception)
+
+        if (log.isDebugEnabled) {
+            LogTracingUtils.loggerTracingUtils().failure().logDebug(log, "NPG Response Exception")
+        }
+
         return problemResponse(
             Response.Status.BAD_GATEWAY,
             "Bad Gateway",
@@ -181,7 +218,12 @@ constructor(private val paymentMethodService: PaymentMethodService) : PaymentMet
     fun mapJwtIssuerResponseException(
         exception: JwtIssuerResponseException
     ): RestResponse<ProblemJson> {
-        log.error("JWT Issuer Response Exception", exception)
+        if (log.isDebugEnabled) {
+            LogTracingUtils.loggerTracingUtils()
+                .failure()
+                .details(mapOf("exception" to exception.message.orEmpty()))
+                .logDebug(log, "JWT Issuer Response Exception")
+        }
         return problemResponse(
             Response.Status.BAD_GATEWAY,
             "Bad Gateway",
@@ -193,7 +235,11 @@ constructor(private val paymentMethodService: PaymentMethodService) : PaymentMet
     fun mapUniqueIdGenerationException(
         exception: UniqueIdGenerationException
     ): RestResponse<ProblemJson> {
-        log.error("Unique ID Generation Exception", exception)
+
+        LogTracingUtils.loggerTracingUtils()
+            .failure()
+            .logWithStackTrace(log, exception, "Unique ID Generation Exception")
+
         return problemResponse(
             Response.Status.INTERNAL_SERVER_ERROR,
             "Internal Server Error",
@@ -205,7 +251,12 @@ constructor(private val paymentMethodService: PaymentMethodService) : PaymentMet
     fun mapPaymentMethodsClientException(
         exception: PaymentMethodsClientException
     ): RestResponse<ProblemJson> {
-        log.error("Payment Methods Client Exception", exception)
+        if (log.isDebugEnabled) {
+            LogTracingUtils.loggerTracingUtils()
+                .failure()
+                .details(mapOf("exception" to exception.message.orEmpty()))
+                .logDebug(log, "Payment Methods Client Exception")
+        }
         return problemResponse(
             Response.Status.INTERNAL_SERVER_ERROR,
             "Unexpected Exception",
@@ -215,7 +266,11 @@ constructor(private val paymentMethodService: PaymentMethodService) : PaymentMet
 
     @ServerExceptionMapper
     fun mapException(exception: Exception): RestResponse<ProblemJson> {
-        log.error("Generic Exception While Processing the Request", exception)
+
+        LogTracingUtils.loggerTracingUtils()
+            .failure()
+            .logWithStackTrace(log, exception, "Generic Exception While Processing the Request")
+
         return problemResponse(
             Response.Status.INTERNAL_SERVER_ERROR,
             "Unexpected Exception",
@@ -225,7 +280,12 @@ constructor(private val paymentMethodService: PaymentMethodService) : PaymentMet
 
     @ServerExceptionMapper
     fun mapValidationException(exception: ValidationException): RestResponse<ProblemJson> {
-        log.error("Validation Exception While Processing the Request", exception)
+        if (log.isDebugEnabled) {
+            LogTracingUtils.loggerTracingUtils()
+                .failure()
+                .details(mapOf("exception" to exception.message.orEmpty()))
+                .logDebug(log, "Validation Exception While Processing the Request")
+        }
         val detail =
             if (exception is jakarta.validation.ConstraintViolationException) {
                 exception.constraintViolations.joinToString("; ") {
@@ -239,7 +299,12 @@ constructor(private val paymentMethodService: PaymentMethodService) : PaymentMet
 
     @ServerExceptionMapper
     fun mapJsonProcessingException(exception: JsonProcessingException): RestResponse<ProblemJson> {
-        log.warn("Malformed request body: {}", exception.originalMessage)
+        if (log.isDebugEnabled) {
+            LogTracingUtils.loggerTracingUtils()
+                .failure()
+                .details(mapOf("exception" to exception.message.orEmpty()))
+                .logDebug(log, "Malformed request body")
+        }
         return problemResponse(
             Response.Status.BAD_REQUEST,
             "Bad Request",
@@ -251,7 +316,12 @@ constructor(private val paymentMethodService: PaymentMethodService) : PaymentMet
     fun mapMethodNotFoundException(
         exception: PaymentMethodNotFoundException
     ): RestResponse<ProblemJson> {
-        log.info("Payment Method Not Found: {}", exception.message)
+
+        LogTracingUtils.loggerTracingUtils()
+            .failure()
+            .details(mapOf("exception" to exception.message.orEmpty()))
+            .logWarn(log, "Payment Method Not Found")
+
         return problemResponse(
             Response.Status.NOT_FOUND,
             NOT_FOUND_TITLE,
@@ -263,7 +333,12 @@ constructor(private val paymentMethodService: PaymentMethodService) : PaymentMet
     fun mapOrderIdNotFoundException(
         exception: OrderIdNotFoundException
     ): RestResponse<ProblemJson> {
-        log.info("Order ID Not Found: {}", exception.message)
+        if (log.isDebugEnabled) {
+            LogTracingUtils.loggerTracingUtils()
+                .failure()
+                .details(mapOf("exception" to exception.message.orEmpty()))
+                .logDebug(log, "Order ID Not Found")
+        }
         return problemResponse(
             Response.Status.NOT_FOUND,
             NOT_FOUND_TITLE,
@@ -284,7 +359,12 @@ constructor(private val paymentMethodService: PaymentMethodService) : PaymentMet
     fun mapSessionAlreadyAssociatedToTransactionException(
         exception: SessionAlreadyAssociatedToTransactionException
     ): RestResponse<ProblemJson> {
-        log.error("Session Already Associated To Transaction: {}", exception.message)
+        if (log.isDebugEnabled) {
+            LogTracingUtils.loggerTracingUtils()
+                .failure()
+                .details(mapOf("exception" to exception.message.orEmpty()))
+                .logDebug(log, "Session Already Associated To Transaction")
+        }
         return problemResponse(
             Response.Status.CONFLICT,
             "Session already associated to transaction",
@@ -296,7 +376,9 @@ constructor(private val paymentMethodService: PaymentMethodService) : PaymentMet
     fun mapInvalidSessionException(
         exception: it.pagopa.ecommerce.payment.methods.exception.InvalidSessionException
     ): RestResponse<ProblemJson> {
-        log.info("Invalid Session: {}", exception.message)
+
+        LogTracingUtils.loggerTracingUtils().failure().logWarn(log, "Invalid Session")
+
         return problemResponse(
             Response.Status.CONFLICT,
             "Invalid session",
@@ -308,7 +390,9 @@ constructor(private val paymentMethodService: PaymentMethodService) : PaymentMet
     fun mapMismatchedSecurityTokenException(
         exception: it.pagopa.ecommerce.payment.methods.exception.MismatchedSecurityTokenException
     ): RestResponse<ProblemJson> {
-        log.warn("Mismatched Security Token: {}", exception.message)
+
+        LogTracingUtils.loggerTracingUtils().failure().logWarn(log, "Mismatched Security Token")
+
         return problemResponse(
             Response.Status.CONFLICT,
             "Conflict",
