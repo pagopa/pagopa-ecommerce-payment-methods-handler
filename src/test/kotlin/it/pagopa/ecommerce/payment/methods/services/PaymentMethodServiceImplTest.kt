@@ -871,10 +871,15 @@ class PaymentMethodsClientTest {
         response.bundles?.forEach { assertEquals("CP", it.paymentMethod) }
     }
 
+    /**
+     * [group] defaults to a payment type code that is NOT mapped to a payment method name, so that
+     * the name falls back to the localized one (see PaymentMethodNames).
+     */
     private fun calculateFeesWithLocalizedMaps(
         names: Map<String, String>?,
         descriptions: Map<String, String>?,
         language: String,
+        paymentGroup: String? = "UNMAPPED_GROUP",
     ): it.pagopa.ecommerce.payment.methods.v1.server.model.CalculateFeeResponse {
         val methodId = "test-id"
         whenever(mockApi.getPaymentMethod(methodId, "test-id"))
@@ -885,7 +890,7 @@ class PaymentMethodsClientTest {
                         userTouchpoint =
                             listOf(PaymentMethodResponseDto.UserTouchpointEnum.CHECKOUT)
                         status = PaymentMethodResponseDto.StatusEnum.ENABLED
-                        group = "CP"
+                        group = paymentGroup
                         name = names
                         description = descriptions
                     }
@@ -933,6 +938,35 @@ class PaymentMethodsClientTest {
             )
             .await()
             .indefinitely()
+    }
+
+    @Test
+    fun `should resolve payment method name from the payment type code ignoring the localized name`() {
+        val response =
+            calculateFeesWithLocalizedMaps(
+                mapOf("IT" to "Carte", "EN" to "Cards"),
+                mapOf("IT" to "Descrizione", "EN" to "Description"),
+                "IT",
+                paymentGroup = "CP",
+            )
+
+        assertEquals("CARDS", response.paymentMethodName)
+        assertEquals("CP", response.paymentTypeCode)
+        // the description is still localized
+        assertEquals("Descrizione", response.paymentMethodDescription)
+    }
+
+    @Test
+    fun `should fall back to the localized name when the payment type code is null`() {
+        val response =
+            calculateFeesWithLocalizedMaps(
+                mapOf("IT" to "Carte", "EN" to "Cards"),
+                mapOf("IT" to "Descrizione", "EN" to "Description"),
+                "EN",
+                paymentGroup = null,
+            )
+
+        assertEquals("Cards", response.paymentMethodName)
     }
 
     @Test

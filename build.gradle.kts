@@ -8,11 +8,23 @@ plugins {
   jacoco
 }
 
-repositories { mavenCentral() }
+repositories {
+  mavenCentral()
+  // It is a test-only dependency (see PaymentMethodNamesTest), never used at runtime.
+  maven {
+    url = uri("https://maven.pkg.github.com/pagopa/pagopa-ecommerce-commons")
+    credentials {
+      username = "token"
+      password = providers.environmentVariable("GITHUB_TOKEN").map { it.trim() }.orNull
+    }
+    content { includeModule("it.pagopa", "pagopa-ecommerce-commons") }
+  }
+}
 
 val quarkusPlatformGroupId: String by project
 val quarkusPlatformArtifactId: String by project
 val quarkusPlatformVersion: String by project
+val ecommerceCommonsVersion = "3.12.0"
 val mockitoVersion = "5.19.0"
 val mockitoKotlinVersion = "5.1.0"
 val wireMockVersion = "3.13.1"
@@ -53,6 +65,12 @@ dependencies {
   testImplementation("org.mockito.kotlin:mockito-kotlin:$mockitoKotlinVersion")
   testImplementation("io.quarkus:quarkus-junit5-mockito")
   testImplementation("org.wiremock:wiremock:$wireMockVersion")
+  // Test-only: PaymentMethodNamesTest checks that PaymentMethodNames is aligned with commons
+  // NpgClient.PaymentMethod. Non transitive on purpose: only the enum is needed, and this avoids
+  // pulling Spring and its libraries into the Quarkus test classpath.
+  testImplementation("it.pagopa:pagopa-ecommerce-commons:$ecommerceCommonsVersion") {
+    isTransitive = false
+  }
 }
 
 group = "it.pagopa.ecommerce"
