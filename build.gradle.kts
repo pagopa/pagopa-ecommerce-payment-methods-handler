@@ -15,7 +15,7 @@ repositories {
     url = uri("https://maven.pkg.github.com/pagopa/pagopa-ecommerce-commons")
     credentials {
       username = "token"
-      password = providers.environmentVariable("GITHUB_TOKEN").orNull
+      password = providers.environmentVariable("GITHUB_TOKEN").map { it.trim() }.orNull
     }
     content { includeModule("it.pagopa", "pagopa-ecommerce-commons") }
   }
