@@ -1,5 +1,5 @@
 plugins {
-  kotlin("jvm") version "2.2.10"
+  kotlin("jvm") version "2.4.0"
   id("io.quarkus")
   id("org.sonarqube") version "6.0.1.5171"
   id("com.diffplug.spotless") version "7.0.2"
@@ -75,7 +75,7 @@ dependencies {
 
 group = "it.pagopa.ecommerce"
 
-version = "1.13.0-SNAPSHOT"
+version = "1.13.1-SNAPSHOT"
 
 java {
   sourceCompatibility = JavaVersion.VERSION_21
