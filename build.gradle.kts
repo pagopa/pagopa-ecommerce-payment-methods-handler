@@ -153,6 +153,9 @@ tasks
 
 tasks.jacocoTestReport {
   dependsOn(tasks.test) // tests are required to run before generating the report
+  // quarkus-jacoco writes the coverage of @QuarkusTest classes into jacoco-quarkus.exec instead of
+  // jacoco/test.exec: include it, otherwise Sonar sees those classes as uncovered.
+  executionData(layout.buildDirectory.file("jacoco-quarkus.exec"))
   reports { xml.required.set(true) }
 }
 
