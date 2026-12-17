@@ -22,7 +22,7 @@ RUN chmod +x ./gradlew
 
 # Build the fast-jar. This is the standard command for a JVM build.
 # This does NOT build a native image.
-RUN ./gradlew build
+RUN --mount=type=secret,id=GITHUB_TOKEN,env=GITHUB_TOKEN ./gradlew build
 
 ## Stage 2 : Create the final, minimal image with just the JRE
 FROM eclipse-temurin:21-jre-jammy@sha256:9124935fec241982824f1992fefab73f14701c3cc54a3e18cdb4bf6ce11d9a12

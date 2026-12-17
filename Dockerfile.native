@@ -13,7 +13,7 @@ COPY --chown=quarkus:quarkus api-client /code/api-client
 USER quarkus
 WORKDIR /code
 COPY src /code/src
-RUN ./gradlew build -Dquarkus.native.enabled=true -Dquarkus.package.jar.enabled=false
+RUN --mount=type=secret,id=GITHUB_TOKEN,env=GITHUB_TOKEN ./gradlew build -Dquarkus.native.enabled=true -Dquarkus.package.jar.enabled=false
 
 ## Stage 2 : create the docker final image
 FROM eclipse-temurin:21-jre-jammy@sha256:9124935fec241982824f1992fefab73f14701c3cc54a3e18cdb4bf6ce11d9a12

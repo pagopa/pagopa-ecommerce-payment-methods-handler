@@ -6,6 +6,7 @@ import it.pagopa.ecommerce.payment.methods.exception.PaymentMethodNotFoundExcept
 import it.pagopa.ecommerce.payment.methods.exception.PaymentMethodsClientException
 import it.pagopa.ecommerce.payment.methods.utils.BundleOptions
 import it.pagopa.ecommerce.payment.methods.utils.LogTracingUtils
+import it.pagopa.ecommerce.payment.methods.utils.PaymentMethodNames
 import it.pagopa.ecommerce.payment.methods.v1.server.model.Bundle
 import it.pagopa.ecommerce.payment.methods.v1.server.model.CalculateFeeRequest
 import it.pagopa.ecommerce.payment.methods.v1.server.model.CalculateFeeResponse
@@ -155,7 +156,11 @@ class PaymentMethodsClient(
 
         return CalculateFeeResponse().apply {
             belowThreshold = bundle.belowThreshold
-            paymentMethodName = resolveLocalizedValue(paymentMethodResponse.name, language)
+            paymentMethodName =
+                PaymentMethodNames.resolve(
+                    paymentMethodResponse.group,
+                    resolveLocalizedValue(paymentMethodResponse.name, language),
+                )
             paymentMethodDescription =
                 resolveLocalizedValue(paymentMethodResponse.description, language)
             paymentMethodStatus =
